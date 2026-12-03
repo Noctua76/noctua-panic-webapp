@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
 const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'aegis-ui-package-'));
 try{
  for(const name of ['index.html','service-worker.js','questionnaire'])fs.cpSync(path.join(root,name),path.join(temp,name),{recursive:true});
- const workflow=fs.readFileSync(path.join(root,'.github/workflows/deploy.yml'),'utf8');
+ const workflow=fs.readFileSync(path.join(root,'.github/workflows/deploy-pages.yml'),'utf8');
  const source=workflow.split('      - name: Prepare deployment files\n        run: |\n')[1].split('      - name: Configure GitHub Pages')[0].split('\n').map(line=>line.startsWith('          ')?line.slice(10):line).join('\n');
  execFileSync('bash',['-eu','-c',source],{cwd:temp,env:{...process.env,GITHUB_RUN_NUMBER:'synthetic-ui',GITHUB_SHA:'a'.repeat(40)},stdio:'pipe',timeout:20000});
  const index=fs.readFileSync(path.join(temp,'_site/index.html'),'utf8');
