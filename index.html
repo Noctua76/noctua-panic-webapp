@@ -308,24 +308,9 @@ body{
     .app-header .header-gps-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0;}
     .app-header .header-gps-row .header-field{flex:1;}
     .app-header .logout-btn{flex-shrink:0;}
+    /* Desktop keeps the approved stacked header and the Panic card width. */
     @media(min-width:900px){
-      .app-header{
-        width:min(1120px,calc(100vw - 48px));
-        align-self:center;
-        grid-template-columns:220px minmax(0,1fr) auto;
-        gap:24px;padding:22px 26px;
-      }
-      .app-header .header-left{grid-column:1;grid-row:1;}
-      .app-header .header-right{grid-column:3;grid-row:1;align-self:start;}
-      .app-header .guard-strip{
-        grid-column:2;grid-row:1;border-top:0;
-        border-left:1px solid rgba(255,255,255,.12);
-        padding:0 0 0 24px;
-        grid-template-columns:minmax(0,1fr) minmax(115px,.65fr);
-        gap:12px 20px;
-      }
-      .app-header .header-gps-row{grid-column:2;grid-row:1 / span 2;flex-direction:column;align-items:stretch;justify-content:space-between;}
-      .app-header .header-gps-row .header-field{flex:initial;}
+      #mainApp .app-main{justify-content:flex-start;}
     }
 
     .status-pill{
