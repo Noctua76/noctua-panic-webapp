@@ -214,36 +214,30 @@ body{
   color:#8df0bd;
 }
 
-.guard-strip{
-  margin-top:4px;
-  border-radius:28px;
-  background:rgba(255,255,255,.04);
-  border:1px solid rgba(255,255,255,.08);
-  padding:10px 16px;
-  font-size:12px;
+/* Header identity and action controls are presentation-only. */
+.app-header .guard-strip{
+  display:grid;
+  gap:12px;
+  min-width:0;
   color:var(--muted);
-  display:flex;
-  flex-direction:column;
-  gap:3px;
 }
-
-.guard-strip strong{
+.app-header .header-field{display:flex;flex-direction:column;gap:3px;min-width:0;}
+.app-header .header-field-label{font-size:11px;letter-spacing:.04em;}
+.app-header .header-field strong{color:var(--text);font-size:14px;line-height:1.45;overflow-wrap:anywhere;}
+.app-header .logout-btn{
+  min-height:44px;
+  padding:10px 18px;
+  border-radius:12px;
+  border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.025);
   color:var(--text);
-}
-.logout-btn{
-  margin-top:4px;
-  padding:4px 10px;
-  border-radius:999px;
-  border:1px solid rgba(255,255,255,.16);
-  background:transparent;
-  color:var(--muted);
-  font-size:11px;
+  font:inherit;
+  font-size:13px;
   cursor:pointer;
 }
-
-.logout-btn:active{
-  transform:scale(.97);
-}
+.app-header .logout-btn:hover{background:rgba(255,255,255,.07);}
+.app-header .logout-btn:focus-visible{outline:2px solid #9fc6ff;outline-offset:3px;}
+.app-header .logout-btn:active{transform:scale(.97);}
 
 .read-only-banner{
   display:none;
@@ -284,61 +278,54 @@ body{
 
     /* ========== Header ========== */
     .app-header{
-      display:flex;
+      display:grid;
+      grid-template-columns:minmax(0,1fr) auto;
       align-items:center;
-      justify-content:space-between;
-      padding:10px 14px;
-      border-radius:999px;
-      background:rgba(3,4,15,.92);
-      border:1px solid rgba(255,255,255,.06);
+      gap:16px 12px;
+      padding:18px;
+      border-radius:20px;
+      background:rgba(3,4,15,.74);
+      border:1px solid rgba(255,255,255,.14);
       backdrop-filter:blur(18px);
-      box-shadow:0 18px 40px rgba(0,0,0,.85);
+      box-shadow:0 12px 32px rgba(0,0,0,.24);
+      min-width:0;
     }
-
-    .header-left{
-      display:flex;
-      align-items:center;
-      gap:10px;
+    .app-header .header-left{display:flex;align-items:center;gap:10px;min-width:0;}
+    .app-header .logo{
+      width:42px;height:42px;flex-shrink:0;display:block;
+      object-fit:contain;
     }
-
-    /* Νέο logo ως εικόνα */
-    .logo{
-      width:30px;
-      height:30px;
-      border-radius:50%;
-      display:block;
-      object-fit:cover;
-      box-shadow:0 0 0 1px rgba(255,255,255,.24);
+    .app-header .header-text{display:flex;flex-direction:column;gap:2px;min-width:0;}
+    .app-header .header-text span{font-size:9px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;}
+    .app-header .header-text strong{font-size:19px;line-height:1.2;white-space:nowrap;letter-spacing:.01em;}
+    .app-header .header-subtitle{font-size:11px;color:var(--muted);}
+    .app-header .header-right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:0;}
+    .app-header .guard-strip{
+      grid-column:1 / -1;
+      padding-top:14px;
+      border-top:1px solid rgba(255,255,255,.12);
     }
-
-    .header-text{
-      display:flex;
-      flex-direction:column;
-      gap:2px;
-    }
-
-    .header-text span{
-      font-size:11px;
-      color:var(--muted);
-      letter-spacing:.05em;
-      text-transform:uppercase;
-    }
-
-    .header-text strong{
-      font-size:14px;
-      letter-spacing:.04em;
-    }
-
-    .header-subtitle{
-      font-size:11px;
-      color:var(--muted);
-    }
-
-    .header-right{
-      display:flex;
-      flex-direction:column;
-      align-items:flex-end;
-      gap:3px;
+    .app-header .header-gps-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0;}
+    .app-header .header-gps-row .header-field{flex:1;}
+    .app-header .logout-btn{flex-shrink:0;}
+    @media(min-width:900px){
+      .app-header{
+        width:min(1120px,calc(100vw - 48px));
+        align-self:center;
+        grid-template-columns:220px minmax(0,1fr) auto;
+        gap:24px;padding:22px 26px;
+      }
+      .app-header .header-left{grid-column:1;grid-row:1;}
+      .app-header .header-right{grid-column:3;grid-row:1;align-self:start;}
+      .app-header .guard-strip{
+        grid-column:2;grid-row:1;border-top:0;
+        border-left:1px solid rgba(255,255,255,.12);
+        padding:0 0 0 24px;
+        grid-template-columns:minmax(0,1fr) minmax(115px,.65fr);
+        gap:12px 20px;
+      }
+      .app-header .header-gps-row{grid-column:2;grid-row:1 / span 2;flex-direction:column;align-items:stretch;justify-content:space-between;}
+      .app-header .header-gps-row .header-field{flex:initial;}
     }
 
     .status-pill{
@@ -855,9 +842,9 @@ body{
 
   <div class="app hidden" id="mainApp">
     <!-- Header -->
-    <header class="app-header">
+    <header class="app-header" aria-label="Guard application information">
       <div class="header-left">
-        <img src="noctua-core-logo.png.png" class="logo" alt="Noctua Core logo">
+        <img src="noctua-core-logo.png.png" class="logo" alt="Aegis Link — Noctua Core logo" width="42" height="42">
         <div class="header-text">
           <span>NOCTUA CORE</span>
           <strong>Aegis Link</strong>
@@ -866,19 +853,28 @@ body{
       </div>
       <div class="header-right">
         <div class="status-pill online" id="systemStatus">
-          <span class="status-dot"></span>
+          <span class="status-dot" aria-hidden="true"></span>
           <span class="status-label">Online</span>
         </div>
-        <div class="header-time" id="headerClock">--:--</div>
+        <div class="header-time" id="headerClock" aria-label="Current time">--:--</div>
       </div>
       <div class="guard-strip" id="guardInfo">
-  <span>Guard: <strong id="guardName">-</strong></span>
-  <span>Site ID: <strong id="guardSite">-</strong></span>
-  <span>GPS: <strong id="gpsStatus">Waiting</strong></span>
-  <button id="guardLogoutBtn" class="logout-btn" type="button">
-    Logout
-  </button>
-</div>
+        <div class="header-field">
+          <span class="header-field-label">Guard</span>
+          <strong id="guardName">-</strong>
+        </div>
+        <div class="header-field">
+          <span class="header-field-label">Site ID · Location</span>
+          <strong id="guardSite">-</strong>
+        </div>
+        <div class="header-gps-row">
+          <div class="header-field">
+            <span class="header-field-label">GPS</span>
+            <strong id="gpsStatus">Waiting</strong>
+          </div>
+          <button id="guardLogoutBtn" class="logout-btn" type="button">Logout</button>
+        </div>
+      </div>
     </header>
 
     <!-- Main -->

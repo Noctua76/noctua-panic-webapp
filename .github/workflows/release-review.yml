@@ -32,5 +32,9 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/aegis-questionnaire-browser" --no-save --package-lock=false puppeteer@25.1.0
       - name: Synthetic questionnaire Chromium acceptance
         run: AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-questionnaire-browser/node_modules/puppeteer" node --test security-tests/questionnaire-ui.browser.cjs
+      - name: Synthetic authenticated header Chromium acceptance
+        run: |
+          git fetch --depth=1 origin 07ee48b366636de578fc29222630c853ad733106
+          AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-questionnaire-browser/node_modules/puppeteer" node --test security-tests/header.browser.cjs
       - name: Rehearse versioned PWA deployment assets without deployment
         run: node security-tests/verify-ui-package.cjs
