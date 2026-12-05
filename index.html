@@ -47,6 +47,7 @@
       --bg:#03040a;
       --bg-soft:#0c0f18;
       --card:#11141f;
+      --guard-surface:#03040f;
       --accent:#ff4b4b;
       --accent-soft:#ff8b6a;
       --text:#f5f5fa;
@@ -284,7 +285,7 @@ body{
       gap:16px 12px;
       padding:18px;
       border-radius:20px;
-      background:rgba(3,4,15,.74);
+      background:var(--guard-surface);
       border:1px solid rgba(255,255,255,.14);
       backdrop-filter:blur(18px);
       box-shadow:0 12px 32px rgba(0,0,0,.24);
@@ -389,7 +390,7 @@ body{
   padding:11px 10px;
   border-radius:999px;
   border:1px solid rgba(255,255,255,.12);
-  background:rgba(255,255,255,.04);
+  background:var(--guard-surface);
   color:var(--muted);
   font-size:12px;
   font-weight:700;
@@ -417,10 +418,7 @@ body{
     .alert-panel{
       margin-top:4px;
       border-radius:26px;
-      background:
-        radial-gradient(circle at 0 0,rgba(255,255,255,.04),transparent 55%),
-        radial-gradient(circle at 100% 100%,rgba(255,75,75,.18),transparent 55%),
-        linear-gradient(145deg,#080914,#131627);
+      background:var(--guard-surface);
       padding:28px 18px 26px;
       box-shadow:
         0 0 0 1px rgba(255,255,255,.02),
