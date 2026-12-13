@@ -12,6 +12,7 @@
     #formCard.read-only-preview :disabled,#formCard.read-only-preview .priority label,#formCard.read-only-preview .photo-btn{cursor:not-allowed}
   </style>
   <link rel="stylesheet" href="demo-guidance.css">
+  <link rel="stylesheet" href="shift-video/style.css?v=__BUILD_VERSION__">
   <script src="demo-guidance.js"></script>
 </head>
 <body>
@@ -28,6 +29,15 @@
       <div class="field"><label>Priority</label><div class="priority"><div><input id="normal" type="radio" name="priority" value="NORMAL" checked><label for="normal">Normal</label></div><div><input id="important" type="radio" name="priority" value="IMPORTANT"><label for="important">Important</label></div></div></div>
       <div class="field"><label for="message">Operational note</label><textarea id="message" maxlength="5000" required placeholder="Καταγράψτε με σαφήνεια την παρατήρηση ή την ενημέρωση βάρδιας."></textarea><div class="counter"><span id="charCount">0</span>/5000</div></div>
       <div class="field"><label>Photos · optional</label><div class="photo-actions"><div class="photo-btn">📷 Take photo<input id="cameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></div><div class="photo-btn">＋ Choose photos<input id="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" multiple></div></div><div class="help">Up to 5 images. Images are compressed before secure upload.</div><div id="previews" class="previews"></div></div>
+      <section id="shiftVideo" class="shift-video" hidden aria-label="Βίντεο αναφοράς βάρδιας">
+        <h3>Βίντεο · προαιρετικό</h3>
+        <div class="shift-video-actions"><button type="button" data-video="live" disabled>Ζωντανή εικόνα</button><button type="button" data-video="record" disabled>Εγγραφή βίντεο</button><button type="button" data-video="stop" disabled>Τερματισμός</button></div>
+        <video class="shift-video-preview" data-video="preview" muted autoplay playsinline hidden></video>
+        <p data-video="status" class="shift-video-status" role="status" aria-live="polite">Έλεγχος διαθεσιμότητας…</p>
+        <p data-video="limits" class="shift-video-help"></p>
+        <p class="shift-video-help">Η αναφορά και οι φωτογραφίες υποβάλλονται ανεξάρτητα. Το κλείδωμα ή η αλλαγή εφαρμογής μπορεί να διακόψει την κάμερα.</p>
+        <div data-video="queue"></div><button type="button" data-video="retry" disabled>Συνέχιση ανεβάσματος</button>
+      </section>
       <button id="submitBtn" class="submit" type="submit">Submit Shift Report</button>
       <div id="feedback" class="feedback" role="status"></div>
     </form>
@@ -35,6 +45,7 @@
   <section class="card"><div class="section-head"><h2>Current Shift</h2><span id="reportCount">0 reports</span></div><div id="reports" class="list"><div class="empty">Loading…</div></div></section>
 </main>
 <script src="config.js"></script>
+<script src="shift-video/client.js?v=__BUILD_VERSION__"></script>
 <script>
 const API_BASE_URL=window.AEGIS_CONFIG.backendBase;
 const SESSION_KEY="aegis_guard_session";
@@ -71,7 +82,14 @@ async function api(path,options={}){const response=await fetch(`${API_BASE_URL}$
 function formatDate(value){return new Intl.DateTimeFormat("el-GR",{dateStyle:"short",timeStyle:"short"}).format(new Date(value))}
 function renderReports(items){const list=document.getElementById("reports");document.getElementById("reportCount").textContent=`${items.length} report${items.length===1?"":"s"}`;if(!items.length){list.innerHTML='<div class="empty">No Shift Reports in this shift.</div>';return}list.innerHTML="";items.forEach(item=>{const card=document.createElement("article");card.className="report";const top=document.createElement("div");top.className="report-top";const number=document.createElement("div");number.className="report-number";number.textContent=item.report_number;const badges=document.createElement("div");badges.className="report-badges";const priorityBadge=document.createElement("span");priorityBadge.className=`badge ${item.priority==="IMPORTANT"?"important":""}`;priorityBadge.textContent=item.priority;const statusBadge=document.createElement("span");statusBadge.className=`badge status-${String(item.status||"new").toLowerCase()}`;statusBadge.textContent=item.status||"NEW";badges.append(priorityBadge,statusBadge);top.append(number,badges);const body=document.createElement("div");body.className="report-message";body.textContent=item.message;const meta=document.createElement("div");meta.className="report-meta";meta.textContent=`${item.category.replaceAll("_"," ")} · ${formatDate(item.created_at)} · ${item.attachment_count||0} photo(s)`;card.append(top,body,meta);list.append(card)})}
 async function loadReports(){try{const data=await api("/guard/shift-reports/current-shift");renderReports(data.reports||[])}catch(error){document.getElementById("reports").innerHTML=`<div class="empty">${error.message}</div>`}}
-document.getElementById("reportForm").addEventListener("submit",async event=>{event.preventDefault();if(readOnly)return;submitBtn.disabled=true;showFeedback("Uploading secure Shift Report…","ok");try{const form=new FormData();form.append("category",document.getElementById("category").value);form.append("priority",document.querySelector('input[name="priority"]:checked').value);form.append("message",message.value);selectedFiles.forEach(file=>form.append("attachments",file,file.name));const data=await api("/guard/shift-reports",{method:"POST",body:form});event.target.reset();message.value="";charCount.textContent="0";selectedFiles=[];renderPreviews();showFeedback(`Το ${data.report.report_number} καταχωρίστηκε επιτυχώς.`,"ok");await loadReports()}catch(error){showFeedback(error.message,"error")}finally{submitBtn.disabled=false}});
+document.getElementById("reportForm").addEventListener("submit",async event=>{event.preventDefault();if(readOnly)return;submitBtn.disabled=true;showFeedback("Uploading secure Shift Report…","ok");try{const captureId=await shiftVideoController.prepareSubmission();const form=new FormData();if(captureId)form.append("capture_id",captureId);form.append("category",document.getElementById("category").value);form.append("priority",document.querySelector('input[name="priority"]:checked').value);form.append("message",message.value);selectedFiles.forEach(file=>form.append("attachments",file,file.name));const data=await api("/guard/shift-reports",{method:"POST",body:form});await shiftVideoController.submitted(data.report).catch(()=>{});event.target.reset();message.value="";charCount.textContent="0";selectedFiles=[];renderPreviews();showFeedback(`Το ${data.report.report_number} καταχωρίστηκε επιτυχώς.`,"ok");await loadReports()}catch(error){showFeedback(error.message,"error")}finally{submitBtn.disabled=false}});
+const shiftVideoController=new window.AegisShiftVideo.CaptureController({
+  baseUrl:API_BASE_URL,
+  getSession:()=>{try{return JSON.parse(localStorage.getItem(SESSION_KEY)||"null")}catch{return null}},
+  getToken:()=>localStorage.getItem("guard_session_token")||"",
+  container:document.getElementById("shiftVideo")
+});
+if(!readOnly)void shiftVideoController.init();
 loadReports();
 </script>
 </body>
