@@ -1,0 +1,3 @@
+node_modules/
+vendor/livekit-client-*.umd.js
+vendor/LIVEKIT-LICENSE
