@@ -10,8 +10,8 @@ test('separate browser library is pinned locally and PWA workflow versions repor
 
 async function pendingCaptureTest(stage){
  const navigatorDescriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator'),originalRecorder=globalThis.MediaRecorder;
- const id=crypto.randomUUID(),capture={id,session_id:3,state_sequence:0,mode:'RECORD'},calls=[],elements=new Map();let release,entered,stops=0,cameras=0;const waiting=new Promise(r=>release=r),atStage=new Promise(r=>entered=r);
- const queue={put:async()=>{},remove:async()=>{calls.push('local_removed');}};
+ const id=crypto.randomUUID(),capture={id,session_id:3,state_sequence:0,mode:'RECORD',recording_state:'PREPARED',server_time:new Date().toISOString(),prepared_until:new Date(Date.now()+3600000).toISOString(),max_bytes:33554432,max_duration_seconds:120},calls=[],elements=new Map();let release,entered,stops=0,cameras=0;const waiting=new Promise(r=>release=r),atStage=new Promise(r=>entered=r);
+ const queue={reserve:async()=>{},list:async()=>[],put:async()=>{},remove:async()=>{calls.push('local_removed');}};
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async()=>{cameras++;entered();await waiting;return{getTracks:()=>[{stop(){stops++;}}],getVideoTracks:()=>[{stop(){stops++;}}],getAudioTracks:()=>[]};}}}});
  globalThis.MediaRecorder=class{static isTypeSupported(v){return v==='video/mp4';}constructor(){throw Error('Recorder must not start after cancelled submission');}};
  const controller=new CaptureController({baseUrl:'https://synthetic.invalid',getSession:()=>({guard:{id:1,site_id:2},session:{id:3}}),getToken:()=>'synthetic',container:{querySelector:s=>{if(!elements.has(s))elements.set(s,{});return elements.get(s);}},queue,fetcher:async(url,init)=>{
