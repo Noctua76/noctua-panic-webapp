@@ -34,6 +34,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Prepare pinned local video SDK
+        run: npm ci --no-audit --no-fund && npm run build:video
+
       - name: Run regression tests
         run: node --test
 
@@ -43,6 +46,7 @@ jobs:
           rsync -av \
             --exclude=".git/" \
             --exclude=".github/" \
+            --exclude="node_modules/" \
             --exclude="_site/" \
             ./ _site/
 
@@ -59,6 +63,8 @@ jobs:
                       sed -i \
             "s/__BUILD_VERSION__/${BUILD_VERSION}/g" \
             _site/index.html
+
+          sed -i "s/__BUILD_VERSION__/${BUILD_VERSION}/g" _site/reports.html
 
           grep -q "${BUILD_VERSION}" _site/service-worker.js
           grep -q "${BUILD_VERSION}" _site/runtime-version.js

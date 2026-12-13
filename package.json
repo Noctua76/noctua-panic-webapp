@@ -1,0 +1,14 @@
+{
+  "name": "aegis-link-guard-static",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "build:video": "node scripts/prepare-livekit.cjs"
+  },
+  "dependencies": {
+    "livekit-client": "2.26.3"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.4"
+  }
+}
