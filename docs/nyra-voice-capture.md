@@ -2,7 +2,7 @@
 
 Review only; coordinated Backend lifecycle candidate required. Demo-only policy activation needs independent acceptance/Owner approval.
 
-Microphone remains unchecked. Camera starts only after the Guard clicks Live/Record; a separate microphone request happens only after explicit opt-in. Denial continues video-only with a warning. Audio/video remains encrypted on-device and bound to the authenticated company, Guard, site and session. A random session-storage form ID groups at most5 captures for one exact submission; absence of Backend capability retains the original single-capture flow.
+Microphone remains unchecked. Camera starts only after the Guard clicks Live/Record; a separate microphone request happens only after explicit opt-in. Denial continues video-only with a warning. Audio/video remains encrypted on-device and bound to the authenticated company, Guard, site and session. The existing single-capture form and encrypted recovery flow remain unchanged. Reconnects reuse the same capture/report binding. The Backend additionally supports explicit multi-capture associations and per-video metadata for compatible clients.
 
 Supervisor voice plays on a separate element and server state supplies the speaking administrator name. One authorized administrator gets a renewable floor. Administrator cannot activate Guard microphone or camera remotely. NYRA mute is unrelated to voice playback.
 
