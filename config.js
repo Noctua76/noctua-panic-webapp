@@ -4,6 +4,7 @@
   );
 
   global.AEGIS_CONFIG = Object.freeze({
+    appVersion: "v2.1.0",
     backendBase: isLocal
       ? "http://localhost:5000"
       : "https://noctua-panic-backend-production.up.railway.app",

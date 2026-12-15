@@ -18,6 +18,11 @@
 const InstallUI = (() => {
 
     let container = null;
+    const appVersion = /^v\d+\.\d+\.\d+$/.exec(window.AEGIS_CONFIG?.appVersion || "")?.[0];
+    const build = /^deploy-(\d+)-[0-9a-f]{7}$/i.exec(window.AEGIS_RUNTIME_VERSION || "")?.[1];
+    const releaseLabel = ["Guard Web App", appVersion, build ? "· build " + build : ""]
+        .filter(Boolean).join(" ");
+
     function initialize() {
 
     container = document.getElementById("pwa-install-container");
@@ -89,7 +94,7 @@ function showInstallPrompt() {
 
         <div class="pwa-runtime-version">
 
-    PWA Runtime v1.2.0
+    ${releaseLabel}
 
 </div>
 
@@ -149,7 +154,7 @@ function showManualInstructions() {
 
             <div class="pwa-runtime-version">
 
-    PWA Runtime v1.2.0
+    ${releaseLabel}
 
 </div>
 
@@ -201,7 +206,7 @@ function showInstalled() {
 
             <div class="pwa-runtime-version">
 
-    PWA Runtime v1.2.0
+    ${releaseLabel}
 
 </div>
 
@@ -251,7 +256,7 @@ function showUnsupported() {
 
             <div class="pwa-runtime-version">
 
-    PWA Runtime v1.2.0
+    ${releaseLabel}
 
 </div>
 
