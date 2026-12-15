@@ -33,8 +33,9 @@
         <h3>Βίντεο · προαιρετικό</h3>
         <div class="shift-video-actions"><button type="button" data-video="live" disabled>Ζωντανή εικόνα</button><button type="button" data-video="record" disabled>Εγγραφή βίντεο</button><button type="button" data-video="stop" disabled>Τερματισμός</button></div>
         <label data-video="audio-option" hidden><input type="checkbox" data-video="microphone"> Συμπερίληψη μικροφώνου — μόνο με δική σας επιλογή</label>
-        <div data-video="voice-playback" hidden><p data-video="speaker" role="status"></p><audio data-video="voice-audio" autoplay controls></audio><button type="button" data-video="listen">Ακρόαση επόπτη</button><small>Η φωνή του επόπτη δεν προστίθεται στην εγγραφή.</small></div>
-        <p data-video="audio-status" class="shift-video-help" role="status">Μικρόφωνο κλειστό · μόνο εικόνα</p>
+        <p data-video="voice-notice" class="shift-video-help" hidden>Στη ζωντανή λήψη, η συνομιλία καταγράφεται στο βίντεο της αναφοράς.</p>
+        <div data-video="voice-playback" hidden><p data-video="speaker" role="status"></p><audio data-video="voice-audio" autoplay controls></audio><button type="button" data-video="listen">Ακρόαση επόπτη</button></div>
+        <p data-video="audio-status" class="shift-video-help" role="status">Το μικρόφωνό σας ενεργοποιείται μόνο με δική σας επιλογή.</p>
         <video class="shift-video-preview" data-video="preview" muted autoplay playsinline hidden></video>
         <p data-video="status" class="shift-video-status" role="status" aria-live="polite">Έλεγχος διαθεσιμότητας…</p>
         <p data-video="limits" class="shift-video-help"></p>
