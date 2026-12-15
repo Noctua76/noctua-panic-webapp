@@ -1000,7 +1000,7 @@ body{
 
     <!-- Footer -->
     <footer class="app-footer">
-  © Noctua Core – Aegis Link, AI Incident Alert για Security (V2)
+  © Noctua Core – Aegis Link, AI Incident Alert για Security <span id="guardReleaseLabel"></span>
 </footer>
   </div>
 
@@ -1023,7 +1023,7 @@ body{
     </div>
   </div>
 
-  <script src="config.js"></script>
+  <script src="config.js?v=__BUILD_VERSION__"></script>
   <script src="questionnaire/secure-engine.js?v=__BUILD_VERSION__"></script>
 <script src="questionnaire/guard-ui.js?v=__BUILD_VERSION__"></script>
 <script>
@@ -2722,6 +2722,14 @@ if ("serviceWorker" in navigator) {
 </script>
 
 <script src="runtime-version.js?v=__BUILD_VERSION__"></script>
+<script>
+  (() => {
+    const build = /^deploy-(\d+)-[0-9a-f]{7}$/i.exec(window.AEGIS_RUNTIME_VERSION || "")?.[1];
+    window.AEGIS_GUARD_RELEASE_LABEL = ["Guard Web App", window.AEGIS_CONFIG.appVersion,
+      build ? "· build " + build : ""].filter(Boolean).join(" ");
+    document.getElementById("guardReleaseLabel").textContent = " · " + window.AEGIS_GUARD_RELEASE_LABEL;
+  })();
+</script>
 <script src="pwa/browser-detector.js?v=__BUILD_VERSION__"></script>
 <script src="pwa/installation-manager.js?v=__BUILD_VERSION__"></script>
 <script src="pwa/anonymous-install-client.js?v=__BUILD_VERSION__"></script>
