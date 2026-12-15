@@ -2,12 +2,12 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {indexedDB,IDBKeyRange}=require('fake-indexeddb');global.IDBKeyRange=IDBKeyRange;if(!global.crypto)global.crypto=require('node:crypto').webcrypto;
 const {VideoQueue,CaptureController}=require('../shift-video/client');
-async function fixture(work){
+async function fixture(work,{microphone=false,denied=false}={}){
  const oldNavigator=Object.getOwnPropertyDescriptor(globalThis,'navigator'),oldRecorder=globalThis.MediaRecorder;
- let cameras=0;const nav={onLine:true,mediaDevices:{getUserMedia:async options=>{assert.equal(options.audio,false);cameras++;const track={addEventListener(){},stop(){},readyState:'live'};return{getAudioTracks:()=>[],getTracks:()=>[track],getVideoTracks:()=>[track]};}}};
+ let cameras=0,microphones=0,stops=0;const nav={onLine:true,mediaDevices:{getUserMedia:async options=>{const isAudio=Boolean(options.audio);if(isAudio){assert.equal(options.audio.echoCancellation,true);assert.equal(microphone,true);assert.equal(options.video,false);microphones++;if(denied){const e=Error('denied');e.name='NotAllowedError';throw e;}}else{assert.equal(options.audio,false);cameras++;}const tracks=[{addEventListener(){},stop(){stops++;this.readyState='ended';},readyState:'live',enabled:true,kind:isAudio?'audio':'video'}];return{addTrack:t=>tracks.push(t),getAudioTracks:()=>tracks.filter(t=>t.kind==='audio'),getTracks:()=>tracks,getVideoTracks:()=>tracks.filter(t=>t.kind==='video')};}}};
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:nav});
  globalThis.MediaRecorder=class extends EventTarget{static isTypeSupported(v){return v==='video/webm';}constructor(stream,options){super();this.mimeType=options.mimeType;this.state='inactive';}start(){this.state='recording';}stop(){this.state='inactive';const e=new Event('dataavailable');e.data=new Blob(['SYNTHETIC PRIVATE OFFLINE VIDEO']);this.dispatchEvent(e);this.dispatchEvent(new Event('stop'));}};
- const controllers=[],requests=[],capture={id:crypto.randomUUID(),session_id:3,state_sequence:0,mode:'RECORD',recording_state:'PREPARED',server_time:new Date().toISOString(),started_at:new Date(Date.now()-3600000).toISOString(),prepared_until:new Date(Date.now()+3600000).toISOString(),upload_deadline:new Date(Date.now()+86400000).toISOString(),record_deadline:null,max_duration_seconds:120,max_bytes:33554432};
+ const controllers=[],requests=[],capture={id:crypto.randomUUID(),session_id:3,state_sequence:0,mode:'RECORD',recording_state:'PREPARED',server_time:new Date().toISOString(),started_at:new Date(Date.now()-3600000).toISOString(),prepared_until:new Date(Date.now()+3600000).toISOString(),upload_deadline:new Date(Date.now()+86400000).toISOString(),record_deadline:null,max_duration_seconds:120,max_bytes:33554432,audio_allowed:microphone};
  const state={session:{guard:{id:1,site_id:2,company_id:4,access_mode:'standard'},session:{id:3}},token:'SYNTHETIC-OFFLINE'};
  const queue=new VideoQueue({indexedDB,name:'offline-'+crypto.randomUUID()});
  const create=()=>{const elements=new Map(),controller=new CaptureController({baseUrl:'https://synthetic.invalid',getSession:()=>state.session,getToken:()=>state.token,queue,container:{querySelector:s=>{if(!elements.has(s))elements.set(s,{play:async()=>{},replaceChildren(){}});return elements.get(s);}},fetcher:async(url,init)=>{
@@ -16,8 +16,8 @@ async function fixture(work){
   else if(url.endsWith('/local-key'))payload={identity:{captureId:capture.id,companyId:4,siteId:2,guardId:1,sessionId:3},key:Buffer.alloc(32,9).toString('base64')};
   else if(url.endsWith('/state'))payload={capture:{...capture,recording_state:JSON.parse(init.body).recording_state}};
   else throw Error('Unexpected request');return{ok:true,status:200,json:async()=>payload};
- }});controller.config={enabled:true,live_enabled:true,max_bytes:33554432,max_duration_seconds:120,retention_days:7};controller.renderQueue=async()=>{};controller.resume=async()=>{};controllers.push(controller);return controller;};
- try{await work({create,state,queue,nav,requests,capture,cameras:()=>cameras});}
+ }});controller.config={enabled:true,live_enabled:true,max_bytes:33554432,max_duration_seconds:120,retention_days:7,audio_enabled:microphone};controller.renderQueue=async()=>{};controller.resume=async()=>{};controllers.push(controller);return controller;};
+ try{await work({create,state,queue,nav,requests,capture,cameras:()=>cameras,microphones:()=>microphones,stops:()=>stops});}
  finally{for(const c of controllers){await c.stop().catch(()=>{});clearInterval(c.heartbeat);clearTimeout(c.durationTimer);}if(oldNavigator)Object.defineProperty(globalThis,'navigator',oldNavigator);else delete globalThis.navigator;if(oldRecorder)globalThis.MediaRecorder=oldRecorder;else delete globalThis.MediaRecorder;}
 }
 test('already offline: preauthorized single-use capture starts without network and stores only AES-GCM ciphertext',()=>fixture(async f=>{
@@ -31,3 +31,23 @@ for(const clock of ['until','deadline'])test('expired '+clock+' preparation fail
 test('two tabs cannot consume the same offline capture or delete the winning encrypted queue',()=>fixture(async f=>{const first=f.create(),second=f.create();await first.prepareOffline();await second.prepareOffline();f.nav.onLine=false;await first.start('RECORD');await second.start('RECORD');assert.equal(f.cameras(),1);assert.equal(second.current,null);assert.equal((await f.queue.list()).length,1);await first.stop();assert.equal((await f.queue.chunks(f.capture.id)).length,1);}));
 test('preparation expiry during a camera permission prompt stops the returned stream without recording',()=>fixture(async f=>{const c=f.create();await c.prepareOffline();const preparation=c.preparation;let release,entered;const pending=new Promise(r=>release=r),atCamera=new Promise(r=>entered=r),camera=f.nav.mediaDevices.getUserMedia;f.nav.mediaDevices.getUserMedia=async options=>{entered();await pending;return camera(options);};f.nav.onLine=false;const start=c.start('RECORD');await atCamera;preparation.until=0;release();await start;assert.equal(c.recorder,null);assert.equal(c.stream,null);assert.equal((await f.queue.list()).length,0);assert.match(c.node('status').textContent,/Δεν υπάρχει έγκυρη προετοιμασία/);}));
 test('device quota or claim failure leaves text/photo submission independent and never starts the camera',()=>fixture(async f=>{const c=f.create();await c.prepareOffline();c.queue.reserve=async()=>{throw Error('SYNTHETIC_QUOTA');};f.nav.onLine=false;await c.start('RECORD');assert.equal(f.cameras(),0);assert.equal(c.current,null);assert.equal(c.key,null);assert.equal(await c.prepareSubmission(),undefined);}));
+
+test('microphone remains default-off even when enabled for the company',()=>fixture(async f=>{const c=f.create();await c.prepareOffline();await c.start('RECORD');assert.equal(f.microphones(),0);assert.equal(c.stream.getAudioTracks().length,0);await c.stop();},{microphone:true}));
+test('explicit microphone choice records actual audio and releases all tracks on stop',()=>fixture(async f=>{const c=f.create();c.node('microphone').checked=true;await c.prepareOffline();await c.start('RECORD');assert.equal(f.microphones(),1);assert.equal(c.stream.getAudioTracks().length,1);assert.match(c.node('audio-status').textContent,/Μικρόφωνο ενεργό/);await c.stop();assert.equal(f.stops(),2);assert.equal(c.stream,null);assert.match(c.node('audio-status').textContent,/Μικρόφωνο κλειστό/);},{microphone:true}));
+test('microphone denial continues video-only with an explicit warning',()=>fixture(async f=>{const c=f.create();c.node('microphone').checked=true;await c.prepareOffline();await c.start('RECORD');assert.equal(f.microphones(),1);assert.equal(c.recorder.state,'recording');assert.equal(c.stream.getAudioTracks().length,0);assert.match(c.node('status').textContent,/άδεια για το μικρόφωνό/);await c.stop();},{microphone:true,denied:true}));
+test('one remote supervisor source is recorded and played without interrupting the Guard microphone',()=>fixture(async f=>{
+ const c=f.create();c.node('microphone').checked=true;await c.prepareOffline();await c.start('RECORD');
+ const mic=c.stream.getAudioTracks()[0],remote={readyState:'live'},events=[];
+ c.conversationAudio={context:{state:'running',close:async()=>{}},destination:{stream:{getTracks:()=>[]}}};
+ c.addRecordingAudio=track=>{assert.equal(track,remote);events.push('record');return()=>events.push('disconnect');};
+ c.node('voice-audio').pause=()=>{};
+ const track={kind:'audio',mediaStreamTrack:remote,attach:()=>{assert.equal(mic.enabled,true);events.push('play');},detach:()=>events.push('detach')};
+ c.receiveVoice(track,{identity:'publisher-synthetic'});
+ c.receiveVoice(track,{identity:'viewer-synthetic'});
+ c.receiveVoice(track,{identity:'viewer-synthetic'});
+ assert.deepEqual(events,['record','play']);
+ assert.equal(c.remoteVoiceTrack,track);assert.equal(mic.enabled,true);
+ c.stopVoiceAudio(track);assert.deepEqual(events,['record','play','disconnect','detach']);
+ assert.equal(c.remoteVoiceTrack,null);assert.equal(mic.enabled,true);await c.stop();
+},{microphone:true}));
+test('reservation without microphone permission preserves video and does not request the microphone',()=>fixture(async f=>{const c=f.create();c.node('microphone').checked=true;await c.prepareOffline();f.capture.audio_allowed=false;await c.start('RECORD');assert.equal(c.recorder.state,'recording');assert.equal(f.microphones(),0);assert.equal(c.stream.getAudioTracks().length,0);await c.stop();},{microphone:true}));
