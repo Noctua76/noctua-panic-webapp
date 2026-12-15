@@ -42,7 +42,13 @@
     const destination=context.createMediaStreamDestination();
     await Promise.race([context.resume(),sleep(1000)]);
     if(context.state!=='running')throw Error('VIDEO_AUDIO_CONTEXT_UNAVAILABLE');
-    return {context,destination};
+    // Keep silent samples flowing when both microphones are absent.
+    // MediaRecorder still needs audio timestamps while recording off-air.
+    const silence=context.createConstantSource();
+    silence.offset.value=0;
+    silence.connect(destination);
+    silence.start();
+    return {context,destination,silence};
    }catch{
     if(context&&context.state!=='closed')void context.close().catch(()=>{});
     return null;
@@ -62,6 +68,8 @@
    if(!mixer)return;
    mixer.context.onstatechange=null;
    mixer.detachMicrophone?.();
+   mixer.silence?.stop();
+   mixer.silence?.disconnect();
    for(const track of mixer.destination.stream.getTracks())track.stop();
    if(mixer.context.state!=='closed')void mixer.context.close().catch(()=>{});
   }
