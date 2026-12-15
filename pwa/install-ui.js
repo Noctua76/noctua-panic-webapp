@@ -18,7 +18,11 @@
 const InstallUI = (() => {
 
     let container = null;
-    const releaseLabel = window.AEGIS_GUARD_RELEASE_LABEL || "Guard Web App";
+    const appVersion = /^v\d+\.\d+\.\d+$/.exec(window.AEGIS_CONFIG?.appVersion || "")?.[0];
+    const build = /^deploy-(\d+)-[0-9a-f]{7}$/i.exec(window.AEGIS_RUNTIME_VERSION || "")?.[1];
+    const releaseLabel = ["Guard Web App", appVersion, build ? "· build " + build : ""]
+        .filter(Boolean).join(" ");
+
     function initialize() {
 
     container = document.getElementById("pwa-install-container");

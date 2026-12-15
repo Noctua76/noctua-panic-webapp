@@ -3,18 +3,23 @@ const puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=path.resolve(__dirname,'..'),output=process.env.AEGIS_HEADER_SCREENSHOTS;
 const baseline=execFileSync('git',['show','07ee48b366636de578fc29222630c853ad733106:index.html'],{cwd:root,encoding:'utf8'});
 const approved=execFileSync('git',['show','4fbf45f45943dc9feac866d2701a8280f0df6a64:index.html'],{cwd:root,encoding:'utf8'});
-test('surface colors only: production layout, markup and every application script preserved',()=>{
+const releaseBaseline=approved.replace('Security (V2)','Security (v2.1.0)').replace('src="config.js"','src="config.js?v=__BUILD_VERSION__"');
+test('release references and surface colors preserve the production markup and application scripts',()=>{
  const next=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const scripts=s=>s.match(/<script\b[^>]*>[\s\S]*?<\/script>/g);
  const outside=s=>s.replace(/<style>[\s\S]*?<\/style>/,'').replace(/<header class="app-header"[\s\S]*?<\/header>/,'');
  const expected=approved.replace('--card:#11141f;','--card:#11141f;\n      --guard-surface:#03040f;').replace('background:rgba(3,4,15,.74);','background:var(--guard-surface);').replace('  background:rgba(255,255,255,.04);\n  color:var(--muted);\n  font-size:12px;\n  font-weight:700;','  background:var(--guard-surface);\n  color:var(--muted);\n  font-size:12px;\n  font-weight:700;').replace('      background:\n        radial-gradient(circle at 0 0,rgba(255,255,255,.04),transparent 55%),\n        radial-gradient(circle at 100% 100%,rgba(255,75,75,.18),transparent 55%),\n        linear-gradient(145deg,#080914,#131627);','      background:var(--guard-surface);');
- assert.equal(next,expected,'only the shared opaque color token and three surface backgrounds change');
- assert.deepEqual(scripts(next),scripts(baseline));assert.equal(outside(next),outside(baseline));
+ const previousRelease=next.replace('Security (v2.1.0)','Security (V2)').replace('src="config.js?v=__BUILD_VERSION__"','src="config.js"');
+ assert.equal(previousRelease,expected,'only the approved surface colors change apart from the release references');
+ assert.deepEqual(scripts(previousRelease),scripts(baseline));assert.equal(outside(previousRelease),outside(baseline));
+ assert.match(next,/Security \(v2\.1\.0\)/);
+ assert.match(next,/src="config\.js\?v=__BUILD_VERSION__"/);
  for(const id of ['guardInfo','guardName','guardSite','gpsStatus','guardLogoutBtn','systemStatus','headerClock'])assert.equal((next.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
 });
 test('actual application Chromium: uniform opaque surfaces, unchanged layout, long identities and existing controls',{timeout:90000},async()=>{
  let before=false,healthy=true;const external=[],calls=[],errors=[];
- const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://synthetic');if(u.pathname==='/config.js'){res.setHeader('Content-Type','text/javascript');return res.end('window.AEGIS_CONFIG={backendBase:location.origin+"/api"}');}if(u.pathname.startsWith('/api/')){calls.push({url:u.pathname.slice(4),method:req.method});res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({status:healthy?'ok':'error',incidents:[]}));}let f=path.join(root,u.pathname==='/'?'index.html':decodeURIComponent(u.pathname));if(!f.startsWith(root+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end();}res.setHeader('Content-Type',f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':f.endsWith('.js')?'text/javascript':f.endsWith('.png')?'image/png':'application/octet-stream');res.end(before&&f.endsWith('/index.html')?approved:fs.readFileSync(f));});
+ const config=fs.readFileSync(path.join(root,'config.js'),'utf8').replace('"http://localhost:5000"','location.origin+"/api"');
+ const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://synthetic');if(u.pathname==='/config.js'){res.setHeader('Content-Type','text/javascript');return res.end(config);}if(u.pathname==='/runtime-version.js'){res.setHeader('Content-Type','text/javascript');return res.end('window.AEGIS_RUNTIME_VERSION="deploy-123-123abcd"');}if(u.pathname.startsWith('/api/')){calls.push({url:u.pathname.slice(4),method:req.method});res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({status:healthy?'ok':'error',incidents:[]}));}let f=path.join(root,u.pathname==='/'?'index.html':decodeURIComponent(u.pathname));if(!f.startsWith(root+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end();}res.setHeader('Content-Type',f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':f.endsWith('.js')?'text/javascript':f.endsWith('.png')?'image/png':'application/octet-stream');res.end(before&&f.endsWith('/index.html')?releaseBaseline:fs.readFileSync(f));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`;
  const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
@@ -44,6 +49,10 @@ test('actual application Chromium: uniform opaque surfaces, unchanged layout, lo
  for(let i=0;i<geometry.boxes.length;i++)for(let j=i+1;j<geometry.boxes.length;j++){let a=geometry.boxes[i],b=geometry.boxes[j];assert.ok(!(Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1),'header overlap');}
  }
  }
+ assert.match(await page.$eval('.app-footer',e=>e.textContent),/\(v2\.1\.0\)/);
+ await page.evaluate(()=>InstallUI.showManualInstructions());
+ assert.equal(await page.$eval('.pwa-runtime-version',e=>e.textContent.trim()),'Guard Web App v2.1.0 · build 123');
+ await page.evaluate(()=>InstallUI.hide());
  // Opaque surface pixels must be independent of the page backdrop.
  const originalBackdrop=await page.evaluate(()=>({body:document.body.style.background,html:document.documentElement.style.background}));
  const surfacePixels=new Map();
