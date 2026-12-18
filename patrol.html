@@ -626,6 +626,9 @@ const readOnlyExpiryEl =
 let guardSession = null;
 let patrols = [];
 let completedPatrols = [];
+const unacknowledgedCompletions = new Map();
+let patrolBoardRequest = 0;
+let patrolBoardLoaded = false;
 let selectedPatrol = null;
 let scannerAttempt = null;
 let lastCompletedMessage = null;
@@ -947,15 +950,14 @@ function getWindowText(patrol, now = new Date()){
   return "-";
 }
 
-function scheduleNextScanWindowRefresh(){
+function scheduleNextScanWindowRefresh(upcoming){
   if(scanWindowRefreshTimer){
     clearTimeout(scanWindowRefreshTimer);
     scanWindowRefreshTimer = null;
   }
 
   const now = Date.now();
-  const nextScanOpening = patrols
-    .filter(patrol => patrol.status === "scheduled")
+  const nextScanOpening = upcoming
     .map(patrol => getPatrolWallClockDate(patrol.scan_available_from)?.getTime())
     .filter(timestamp => Number.isFinite(timestamp) && timestamp > now)
     .sort((first, second) => first - second)[0];
@@ -969,11 +971,14 @@ function scheduleNextScanWindowRefresh(){
 }
 
 function splitPatrols(){
-  const active = patrols.filter(p => p.status === "due_soon" || p.status === "overdue");
-  const upcoming = patrols.filter(p => p.status === "scheduled");
-  const completed = completedPatrols.filter(p => p.status !== "completed_late");
-  const lateCompleted = completedPatrols.filter(p => p.status === "completed_late");
-  const missed = patrols.filter(p => p.status === "missed");
+  const history = [...Array.from(unacknowledgedCompletions.values()).reverse(), ...completedPatrols];
+  const completedIds = new Set(history.map(p => p.occurrence_id).filter(Boolean));
+  const pending = patrols.filter(p => !completedIds.has(p.occurrence_id));
+  const active = pending.filter(p => p.status === "due_soon" || p.status === "overdue");
+  const upcoming = pending.filter(p => p.status === "scheduled");
+  const completed = history.filter(p => p.status !== "completed_late");
+  const lateCompleted = history.filter(p => p.status === "completed_late");
+  const missed = pending.filter(p => p.status === "missed");
 
   return { active, upcoming, completed, lateCompleted, missed };
 }
@@ -1085,7 +1090,7 @@ function renderList(target, items, options = {}){
 function renderBoard(){
   const groups = splitPatrols();
 
-  scheduleNextScanWindowRefresh();
+  scheduleNextScanWindowRefresh(groups.upcoming);
 
   activeCountEl.textContent = groups.active.length;
   upcomingCountEl.textContent = groups.upcoming.length;
@@ -1121,7 +1126,8 @@ function renderBoard(){
 async function loadPatrolBoard(){
   if(!enforceSession()) return;
 
-  moduleStatusEl.textContent = "Loading";
+  const request = ++patrolBoardRequest;
+  if(!patrolBoardLoaded) moduleStatusEl.textContent = "Loading";
   manualRefreshBtn.disabled = true;
 
   try{
@@ -1144,6 +1150,8 @@ async function loadPatrolBoard(){
   }
 );
 
+if(request !== patrolBoardRequest) return;
+
 if(
   response.status === 401 ||
   response.status === 403
@@ -1162,6 +1170,7 @@ if(
 }
 
     const data = await response.json();
+    if(request !== patrolBoardRequest) return;
 
     if(!response.ok || data.status !== "ok"){
       throw new Error(data.message || "Failed loading patrol board");
@@ -1169,22 +1178,29 @@ if(
 
     patrols = data.patrols || [];
     completedPatrols = data.completed_patrols || [];
+    for(const patrol of completedPatrols){
+      unacknowledgedCompletions.delete(patrol.occurrence_id);
+    }
     siteNameEl.textContent = data.site?.name || guardSession.guard.site_id || "-";
-    moduleStatusEl.textContent =
-  isReadOnlySession()
-    ? "Read only"
-    : "Ready";
+    if(!selectedPatrol && !scannerAttempt){
+      moduleStatusEl.textContent = isReadOnlySession() ? "Read only" : "Ready";
+    }
+    patrolBoardLoaded = true;
 
     autoRefreshLabel.textContent = `Updated · ${new Date().toLocaleTimeString("el-GR",{hour:"2-digit",minute:"2-digit"})}`;
 
     renderBoard();
 
   }catch(err){
+    if(request !== patrolBoardRequest) return;
     console.error(err);
-    moduleStatusEl.textContent = "Failed";
-    heroEl.innerHTML = `<div class="empty">Failed loading patrol board.<br>${err.message || "Unknown error"}</div>`;
+    autoRefreshLabel.textContent = "Patrol Board refresh failed";
+    if(!patrolBoardLoaded){
+      moduleStatusEl.textContent = "Failed";
+      heroEl.innerHTML = `<div class="empty">Failed loading patrol board.<br>${err.message || "Unknown error"}</div>`;
+    }
   }finally{
-    manualRefreshBtn.disabled = false;
+    if(request === patrolBoardRequest) manualRefreshBtn.disabled = false;
   }
 }
 
@@ -1370,10 +1386,8 @@ async function submitScan(patrol, scannedQrToken){
     data.scan_window?.scheduled_at ||
     patrol.scheduled_at;
 
-  const completionStatus =
-    data.patrol?.completion_status === "completed_late"
-      ? "Completed Late"
-      : "Completed";
+  const status = data.patrol?.completion_status === "completed_late" ? "completed_late" : "completed";
+  const completionStatus = labelStatus(status);
 
   const delayMinutes = Math.max(
     0,
@@ -1406,7 +1420,13 @@ async function submitScan(patrol, scannedQrToken){
     </div>
   `;
 
-  return true;
+  return {
+    ...patrol,
+    checkpoint: data.checkpoint?.name || patrol.checkpoint,
+    scheduled_at: resolvedScheduledAt,
+    status,
+    scan_enabled: false
+  };
 }
 
 function dismissScanConfirmationLater(){
@@ -1437,10 +1457,13 @@ async function handleScan(attempt, decodedText){
 
   attempt.phase = "processing";
 
+  let completion;
   try{
     await closeScanner(attempt);
-    if(await submitScan(attempt.patrol, extractToken(decodedText))){
-      await loadPatrolBoard();
+    completion = await submitScan(attempt.patrol, extractToken(decodedText));
+    if(completion){
+      unacknowledgedCompletions.set(completion.occurrence_id, completion);
+      renderBoard();
       dismissScanConfirmationLater();
     }
   }catch(err){
@@ -1449,6 +1472,8 @@ async function handleScan(attempt, decodedText){
   }finally{
     scannerAttempt = null;
   }
+
+  if(completion) void loadPatrolBoard();
 }
 
 async function startScanner(){

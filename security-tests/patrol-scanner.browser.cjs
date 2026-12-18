@@ -7,14 +7,14 @@ const puppeteer = require(process.env.AEGIS_PUPPETEER_MODULE || "puppeteer");
 
 const root = path.resolve(__dirname, "..");
 const qr = "SYNTHETIC-CHECKPOINT";
-const slots = ["15:10", "16:40"].map(time => ({
+const slots = [["15:10", "15:05", "17:10"], ["16:40", "16:35", "18:40"]].map(([time, opens, closes]) => ({
   schedule_id: 81,
   schedule_type: "recurring",
   occurrence_id: `recurring:81:2027-01-15T${time}:00.000000`,
   checkpoint: "Synthetic checkpoint",
   scheduled_at: `2027-01-15T${time}:00`,
-  scan_available_from: `2027-01-15T${time.slice(0, 3)}00:00`,
-  scan_available_until: "2027-01-15T18:00:00",
+  scan_available_from: `2027-01-15T${opens}:00`,
+  scan_available_until: `2027-01-15T${closes}:00`,
   status: "overdue",
   scan_enabled: true,
 }));
@@ -23,7 +23,9 @@ async function openPatrolBoard(t){
   const submissions = [];
   const records = new Map();
   const errors = [];
+  const heldRefreshes = [];
   let rejectNextScan = false;
+  let mismatchNextScan = false;
   const server = http.createServer(async (req, res) => {
     try {
       const { pathname } = new URL(req.url, "http://synthetic.invalid");
@@ -36,11 +38,21 @@ async function openPatrolBoard(t){
         assert.equal(req.headers.authorization, "Bearer synthetic-session");
         res.setHeader("Content-Type", "application/json");
         if(pathname === "/api/guard/patrols/board"){
-          const patrols = slots.filter(row => !records.has(row.occurrence_id));
-          return res.end(JSON.stringify({
+          const snapshot = {
             status: "ok", site: { name: "Synthetic site" },
-            patrols, completed_patrols: [...records.values()],
-          }));
+            patrols: slots.filter(row => !records.has(row.occurrence_id)),
+            completed_patrols: [...records.values()],
+          };
+          const hold = heldRefreshes.shift();
+          if(hold){
+            return hold({
+              snapshot,
+              reply(status, body){
+                res.writeHead(status).end(JSON.stringify(body));
+              },
+            });
+          }
+          return res.end(JSON.stringify(snapshot));
         }
 
         assert.equal(pathname, "/api/patrol/scan");
@@ -64,10 +76,14 @@ async function openPatrolBoard(t){
           res.statusCode = 409;
           return res.end(JSON.stringify({ status: "error", message: "Synthetic scan rejected" }));
         }
+        if(mismatchNextScan){
+          mismatchNextScan = false;
+          return res.end(JSON.stringify({ status: "ok", occurrence_id: slots[1].occurrence_id }));
+        }
 
         const record = {
           ...slot, status: "completed", scan_enabled: false,
-          completion_status: "completed", patrol_time: "2027-01-15T17:20:00Z",
+          completion_status: "completed", patrol_time: "2027-01-15T17:00:00Z",
         };
         records.set(slot.occurrence_id, record);
         return res.end(JSON.stringify({
@@ -86,7 +102,10 @@ async function openPatrolBoard(t){
     }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
   const origin = "http://127.0.0.1:" + server.address().port;
   const browser = await puppeteer.launch({
     headless: true,
@@ -183,6 +202,15 @@ async function openPatrolBoard(t){
   return {
     page, pick, start, expectResult, finish, submissions, records,
     rejectNext: () => { rejectNextScan = true; },
+    mismatchNext: () => { mismatchNextScan = true; },
+    holdNextRefresh: () => new Promise(resolve => heldRefreshes.push(resolve)),
+    async replyToRefresh(refresh, status, body = refresh.snapshot){
+      const receive = page.waitForResponse(response => response.url().includes("/api/guard/patrols/board?"));
+      refresh.reply(status, body);
+      const response = await receive;
+      await response.json();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    },
     assertOnePage(){
       assert.equal(navigations, 1, "the Patrol Board reloaded");
       assert.deepEqual(errors, []);
@@ -190,17 +218,20 @@ async function openPatrolBoard(t){
   };
 }
 
-test("two selections with the same QR submit and record their exact IDs on one Patrol Board", { timeout: 30000 }, async t => {
+async function verifyConsecutiveScans(t, latestRefresh){
   const h = await openPatrolBoard(t);
   const first = slots[0].occurrence_id;
   const second = slots[1].occurrence_id;
   await h.pick(":10");
   await h.start();
+  const waitingForFirstRefresh = h.holdNextRefresh();
   assert.equal((await h.finish()).occurrence_id, first);
+  const firstRefresh = await waitingForFirstRefresh;
   await h.expectResult("Patrol Completed Successfully");
   await h.page.waitForFunction(() => window.scannerFixture.confirmations.length === 1);
   assert.deepEqual([...h.records.keys()], [first]);
   assert.equal(await h.page.$$eval("#activeList article button", buttons => buttons.length), 1);
+  assert.equal(await h.page.$$eval("#completedList article", cards => cards.length), 1);
 
   await h.pick(":40");
   await h.start();
@@ -219,16 +250,41 @@ test("two selections with the same QR submit and record their exact IDs on one P
   assert.match(afterOldCallbacks.selected, /:40/);
   assert.deepEqual(h.submissions.map(row => row.occurrence_id), [first]);
 
+  const waitingForSecondRefresh = h.holdNextRefresh();
   assert.equal((await h.finish()).occurrence_id, second);
+  const secondRefresh = await waitingForSecondRefresh;
   await h.expectResult("Patrol Completed Successfully");
   assert.deepEqual(h.submissions.map(row => row.occurrence_id), [first, second]);
   assert.deepEqual([...h.records.keys()], [first, second]);
+  // The newer request can also fail or return a snapshot that has not caught up with the second scan.
+  if(latestRefresh === "failure"){
+    await h.replyToRefresh(secondRefresh, 503, { status: "error", message: "Synthetic refresh unavailable" });
+    assert.equal(await h.page.$eval("#autoRefreshLabel", label => label.textContent), "Patrol Board refresh failed");
+    await h.replyToRefresh(firstRefresh, 503, { status: "error", message: "Older refresh unavailable" });
+  }else{
+    await h.replyToRefresh(secondRefresh, 200, latestRefresh === "stale" ? firstRefresh.snapshot : secondRefresh.snapshot);
+    await h.replyToRefresh(firstRefresh, 200);
+  }
+  assert.equal(await h.page.$$eval("#activeList article button", buttons => buttons.length), 0);
+  assert.equal(await h.page.$$eval("#completedList article", cards => cards.length), 2);
+  assert.match(await h.page.$eval("#resultBox", box => box.textContent), /Patrol Completed Successfully.*Scheduled:.*:40/s);
+  assert.match(await h.page.$eval("#hero", hero => hero.textContent), /Patrol Completed/);
+  assert.equal(await h.page.$eval("#moduleStatus", status => status.textContent), "Completed");
+  assert.deepEqual(h.submissions.map(row => row.occurrence_id), [first, second]);
+
   await h.page.waitForFunction(() => window.scannerFixture.confirmations.length === 2);
   await h.page.evaluate(() => window.scannerFixture.confirmations[1]());
   assert.equal(await h.page.$eval("#scanPanel", panel => panel.classList.contains("show")), false);
   assert.equal(await h.page.evaluate(() => window.scannerFixture.activeCameras), 0);
   h.assertOnePage();
-});
+}
+
+test("the second scan completes before the first refresh and an out-of-order response cannot undo it", { timeout: 30000 },
+  t => verifyConsecutiveScans(t, "current"));
+test("the second scan remains complete when the newest board snapshot has not caught up", { timeout: 30000 },
+  t => verifyConsecutiveScans(t, "stale"));
+test("the second scan completes before the first refresh and failed refreshes preserve the confirmation", { timeout: 30000 },
+  t => verifyConsecutiveScans(t, "failure"));
 
 test("Stop, camera failure, GPS failure and Backend rejection allow a fresh attempt", { timeout: 30000 }, async t => {
   const h = await openPatrolBoard(t);
@@ -259,10 +315,17 @@ test("Stop, camera failure, GPS failure and Backend rejection allow a fresh atte
   await h.expectResult("Synthetic scan rejected");
   assert.equal(h.records.size, 0);
 
+  h.mismatchNext();
+  await h.start();
+  assert.equal((await h.finish()).occurrence_id, slots[1].occurrence_id);
+  await h.expectResult("The selected patrol was not confirmed");
+  assert.doesNotMatch(await page.$eval("#resultBox", box => box.textContent), /Patrol Completed Successfully/);
+  assert.equal(h.records.size, 0);
+
   await h.start();
   assert.equal((await h.finish()).occurrence_id, slots[0].occurrence_id);
   await h.expectResult("Patrol Completed Successfully");
-  assert.deepEqual(h.submissions.map(row => row.occurrence_id), Array(2).fill(slots[0].occurrence_id));
+  assert.deepEqual(h.submissions.map(row => row.occurrence_id), Array(3).fill(slots[0].occurrence_id));
   assert.deepEqual([...h.records.keys()], [slots[0].occurrence_id]);
   assert.ok(await page.evaluate(() => window.scannerFixture.cameras.every(camera => camera.cleared)));
   h.assertOnePage();

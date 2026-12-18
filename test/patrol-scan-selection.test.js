@@ -28,6 +28,7 @@ function scanContext(reply = {}, status = 200) {
       return { status, ok: status < 400, json: async () => reply };
     },
     formatTime: iso => iso,
+    labelStatus: status => ({ completed: "Completed", completed_late: "Completed Late" })[status],
     showResult: (...args) => rendered.push(args),
   };
   vm.runInNewContext(source.slice(start, end), context);
@@ -39,7 +40,10 @@ test("QR submission sends the selected occurrence and confirms the same occurren
   const { context, submitted, rendered } = scanContext({
     status: "ok", occurrence_id: key, scan_window: { scheduled_at: "2027-01-15T15:45:00.000" },
   });
-  await context.submitScan(context.selectedPatrol, "synthetic-qr");
+  const completion = await context.submitScan(context.selectedPatrol, "synthetic-qr");
+  assert.equal(completion.occurrence_id, key);
+  assert.equal(completion.status, "completed");
+  assert.equal(completion.scan_enabled, false);
   assert.deepEqual(submitted.map(row => [row.schedule_id, row.schedule_type, row.occurrence_id]), [[81, "recurring", key]]);
   assert.match(rendered[0][1], /Scheduled: 2027-01-15T15:45:00.000/);
 });
