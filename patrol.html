@@ -1281,7 +1281,10 @@ async function submitScan(scannedQrToken){
     "Read-only access cannot submit patrol scans."
   );
 }
-  if(!selectedPatrol) throw new Error("No patrol selected.");
+  const patrol = selectedPatrol;
+  if(!patrol?.occurrence_id) {
+    throw new Error("Refresh the Patrol Board and select the scheduled patrol again.");
+  }
   if(!scannedQrToken) throw new Error("Invalid patrol QR. Token is missing.");
 
   moduleStatusEl.textContent = "GPS";
@@ -1294,8 +1297,9 @@ async function submitScan(scannedQrToken){
   startScanBtn.textContent = "Recording...";
 
   const payload = {
-    schedule_id:selectedPatrol.schedule_id,
-    schedule_type:selectedPatrol.schedule_type,
+    schedule_id:patrol.schedule_id,
+    schedule_type:patrol.schedule_type,
+    occurrence_id:patrol.occurrence_id,
     qr_token:scannedQrToken,
     latitude:location.latitude,
     longitude:location.longitude,
@@ -1331,13 +1335,17 @@ async function submitScan(scannedQrToken){
     throw new Error(data.message || "Patrol scan failed.");
   }
 
+  if(data.occurrence_id !== patrol.occurrence_id) {
+    throw new Error("The selected patrol was not confirmed. Refresh the Patrol Board to check its status.");
+  }
+
   const recordedAt = data.patrol?.patrol_time
     ? new Date(data.patrol.patrol_time).toLocaleString("el-GR",{timeZone:"Europe/Athens"})
     : new Date().toLocaleString("el-GR",{timeZone:"Europe/Athens"});
 
   const resolvedScheduledAt =
     data.scan_window?.scheduled_at ||
-    selectedPatrol.scheduled_at;
+    patrol.scheduled_at;
 
   const completionStatus =
     data.patrol?.completion_status === "completed_late"
@@ -1355,7 +1363,7 @@ async function submitScan(scannedQrToken){
 
   showResult("success",`
     <strong>Patrol Completed Successfully</strong><br>
-    Checkpoint: ${data.checkpoint?.name || selectedPatrol.checkpoint || "-"}<br>
+    Checkpoint: ${data.checkpoint?.name || patrol.checkpoint || "-"}<br>
     Scheduled: ${formatTime(resolvedScheduledAt)}<br>
     Recorded: ${recordedAt}<br>
     Delay: ${delayMinutes} min<br>
@@ -1366,7 +1374,7 @@ async function submitScan(scannedQrToken){
   lastCompletedMessage = `
     <div class="hero-kicker">${completionStatus}</div>
     <div class="hero-title">✔ Patrol ${completionStatus}</div>
-    <div class="hero-time">${selectedPatrol.checkpoint || "-"} · ${recordedAt}</div>
+    <div class="hero-time">${patrol.checkpoint || "-"} · ${recordedAt}</div>
     <div class="hero-meta">
       <div class="row"><span>Scheduled</span><strong>${formatTime(resolvedScheduledAt)}</strong></div>
       <div class="row"><span>Delay</span><strong>${delayMinutes} min</strong></div>
@@ -1425,10 +1433,8 @@ async function startScanner(){
           startScanBtn.textContent = "Try Again";
           isProcessing = false;
 
-          showResult("error",`
-            <strong>Patrol scan failed</strong><br>
-            ${err.message || "Unknown error"}
-          `);
+          showResult("error", "<strong>Patrol scan failed</strong><br>");
+          resultBox.append(document.createTextNode(err.message || "Unknown error"));
         }
       },
       ()=>{}
