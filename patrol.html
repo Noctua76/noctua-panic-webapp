@@ -627,9 +627,9 @@ let guardSession = null;
 let patrols = [];
 let completedPatrols = [];
 let selectedPatrol = null;
-let html5QrCode = null;
-let isProcessing = false;
+let scannerAttempt = null;
 let lastCompletedMessage = null;
+let scanConfirmationTimer = null;
 let temporaryAccessExpiryTimer = null;
 let scanWindowRefreshTimer = null;
 
@@ -1244,9 +1244,16 @@ function getCurrentPosition(){
 }
 
 function selectPatrol(patrol){
-  if(isReadOnlySession()){
-  return;
-}
+  if(isReadOnlySession() || scannerAttempt) return;
+
+  if(scanConfirmationTimer !== null){
+    clearTimeout(scanConfirmationTimer);
+    scanConfirmationTimer = null;
+    lastCompletedMessage = null;
+    moduleStatusEl.textContent = "Ready";
+    renderHero(splitPatrols());
+  }
+
   selectedPatrol = patrol;
   clearResult();
 
@@ -1260,28 +1267,44 @@ function selectPatrol(patrol){
   scanPanel.scrollIntoView({behavior:"smooth",block:"start"});
 }
 
-async function stopScanner(){
+async function closeScanner(attempt){
+  stopBtn.disabled = true;
+
   try{
-    if(html5QrCode){
-      await html5QrCode.stop();
-      await html5QrCode.clear();
+    if(attempt.scanner && (attempt.started || attempt.scanner.isScanning)){
+      await attempt.scanner.stop();
     }
   }catch(err){
     console.warn("Scanner stop warning:",err);
   }
 
-  html5QrCode = null;
+  try{
+    await attempt.scanner?.clear();
+  }catch(err){
+    console.warn("Scanner clear warning:",err);
+  }
+
   qrReaderElement.style.display = "none";
-  stopBtn.disabled = true;
 }
 
-async function submitScan(scannedQrToken){
+async function stopScanner(){
+  const attempt = scannerAttempt;
+  if(attempt?.phase !== "scanning") return;
+
+  attempt.phase = "closing";
+  await closeScanner(attempt);
+  scannerAttempt = null;
+  moduleStatusEl.textContent = "Ready";
+  startScanBtn.textContent = "Start Scanner";
+  startScanBtn.disabled = false;
+}
+
+async function submitScan(patrol, scannedQrToken){
   if(isReadOnlySession()){
   throw new Error(
     "Read-only access cannot submit patrol scans."
   );
 }
-  const patrol = selectedPatrol;
   if(!patrol?.occurrence_id) {
     throw new Error("Refresh the Patrol Board and select the scheduled patrol again.");
   }
@@ -1383,75 +1406,81 @@ async function submitScan(scannedQrToken){
     </div>
   `;
 
-  await loadPatrolBoard();
+  return true;
+}
 
-setTimeout(() => {
-  lastCompletedMessage = null;
-  selectedPatrol = null;
-  scanPanel.classList.remove("show");
-  clearResult();
-  moduleStatusEl.textContent = "Ready";
-  renderBoard();
-}, 3000);
+function dismissScanConfirmationLater(){
+  const timer = setTimeout(() => {
+    if(scanConfirmationTimer !== timer) return;
+
+    scanConfirmationTimer = null;
+    lastCompletedMessage = null;
+    selectedPatrol = null;
+    scanPanel.classList.remove("show");
+    clearResult();
+    moduleStatusEl.textContent = "Ready";
+    renderBoard();
+  }, 3000);
+  scanConfirmationTimer = timer;
+}
+
+function showScannerFailure(status, title, message){
+  moduleStatusEl.textContent = status;
+  startScanBtn.disabled = false;
+  startScanBtn.textContent = "Try Again";
+  showResult("error", `<strong>${title}</strong><br>`);
+  resultBox.append(document.createTextNode(message));
+}
+
+async function handleScan(attempt, decodedText){
+  if(scannerAttempt !== attempt || attempt.phase !== "scanning") return;
+
+  attempt.phase = "processing";
+
+  try{
+    await closeScanner(attempt);
+    if(await submitScan(attempt.patrol, extractToken(decodedText))){
+      await loadPatrolBoard();
+      dismissScanConfirmationLater();
+    }
+  }catch(err){
+    console.error(err);
+    showScannerFailure("Failed", "Patrol scan failed", err.message || "Unknown error");
+  }finally{
+    scannerAttempt = null;
+  }
 }
 
 async function startScanner(){
-  if(isReadOnlySession()){
-  return;
-}
-  if(!selectedPatrol || isProcessing) return;
+  if(isReadOnlySession() || !selectedPatrol || scannerAttempt) return;
+
+  const attempt = { patrol:selectedPatrol, scanner:null, started:false, phase:"starting" };
+  scannerAttempt = attempt;
 
   clearResult();
-  isProcessing = false;
-
-  moduleStatusEl.textContent = "Scanner Active";
-  startScanBtn.textContent = "Scanner Running";
+  moduleStatusEl.textContent = "Starting Scanner";
+  startScanBtn.textContent = "Starting Scanner...";
   startScanBtn.disabled = true;
-  stopBtn.disabled = false;
-
   qrReaderElement.style.display = "block";
-  html5QrCode = new Html5Qrcode("qr-reader");
 
   try{
-    await html5QrCode.start(
+    attempt.scanner = new Html5Qrcode("qr-reader");
+    await attempt.scanner.start(
       { facingMode:"environment" },
       { fps:10, qrbox:{width:240,height:240} },
-      async(decodedText)=>{
-        if(isProcessing) return;
-        isProcessing = true;
-
-        try{
-          const token = extractToken(decodedText);
-          await stopScanner();
-          await submitScan(token);
-        }catch(err){
-          console.error(err);
-          await stopScanner();
-
-          moduleStatusEl.textContent = "Failed";
-          startScanBtn.disabled = false;
-          startScanBtn.textContent = "Try Again";
-          isProcessing = false;
-
-          showResult("error", "<strong>Patrol scan failed</strong><br>");
-          resultBox.append(document.createTextNode(err.message || "Unknown error"));
-        }
-      },
+      decodedText => handleScan(attempt, decodedText),
       ()=>{}
     );
+    attempt.started = true;
+    attempt.phase = "scanning";
+    moduleStatusEl.textContent = "Scanner Active";
+    startScanBtn.textContent = "Scanner Running";
+    stopBtn.disabled = false;
   }catch(err){
     console.error(err);
-
-    moduleStatusEl.textContent = "Camera Failed";
-    startScanBtn.disabled = false;
-    startScanBtn.textContent = "Try Again";
-    qrReaderElement.style.display = "none";
-    stopBtn.disabled = true;
-
-    showResult("error",`
-      <strong>Camera could not start</strong><br>
-      ${err.message || "Camera permission denied or unavailable."}
-    `);
+    await closeScanner(attempt);
+    scannerAttempt = null;
+    showScannerFailure("Camera Failed", "Camera could not start", err.message || "Camera permission denied or unavailable.");
   }
 }
 
