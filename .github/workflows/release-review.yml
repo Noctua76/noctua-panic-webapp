@@ -36,6 +36,8 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/aegis-questionnaire-browser" --no-save --package-lock=false puppeteer@25.1.0
       - name: Synthetic questionnaire Chromium acceptance
         run: AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-questionnaire-browser/node_modules/puppeteer" node --test security-tests/questionnaire-ui.browser.cjs
+      - name: Consecutive patrol QR scans in Chromium
+        run: AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-questionnaire-browser/node_modules/puppeteer" node --test security-tests/patrol-scanner.browser.cjs
       - name: Synthetic authenticated header Chromium acceptance
         run: |
           git fetch --depth=1 origin 07ee48b366636de578fc29222630c853ad733106 4fbf45f45943dc9feac866d2701a8280f0df6a64
